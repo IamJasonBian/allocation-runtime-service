@@ -63,38 +63,49 @@ async function publishToKafka(messages) {
 
 // ─── Blob backend ────────────────────────────────────────────────────────────
 
-// Key layout: {event_name}/{YYYY-MM-DD}/{unix_ms}
-// Enables prefix filtering by event type and date partition.
-function blobKey(eventName, ts) {
+// Event names form the first key segment, so "/" would corrupt the layout
+// (and make events unqueryable). Restrict to a safe, flat charset.
+const EVENT_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/;
+
+// Key layout: {event_name}/{YYYY-MM-DD}/{unix_ms}-{uniq}
+// The uniq suffix guarantees distinct keys for same-named events written in
+// the same millisecond (batch ingest, or concurrent requests), preventing
+// silent overwrites. unix_ms stays the sort key prefix.
+function blobKey(eventName, ts, uniq) {
   const date = new Date(ts).toISOString().slice(0, 10);
-  return `${eventName}/${date}/${ts}`;
+  return `${eventName}/${date}/${ts}-${uniq}`;
+}
+
+function uniqSuffix() {
+  return `${process.hrtime.bigint().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
 async function writeToBlobs(enrichedEvents) {
   await Promise.all(
     enrichedEvents.map((e) =>
-      putBlob(BLOB_STORE, blobKey(e.event, e.received_at), e)
+      putBlob(BLOB_STORE, blobKey(e.event, e.received_at, uniqSuffix()), e)
     )
   );
+}
+
+// Key timestamp lives in the third segment as "{unix_ms}-{uniq}".
+function keyTs(key) {
+  return parseInt(key.split("/")[2], 10); // parseInt stops at "-", ignores uniq
 }
 
 async function queryBlobs({ eventFilter, since, limit, date }) {
   const allBlobs = await listBlobs(BLOB_STORE);
 
   let filtered = allBlobs.filter((b) => {
-    const [name, blobDate, tsStr] = b.key.split("/");
+    const [name, blobDate] = b.key.split("/");
     if (eventFilter && name !== eventFilter) return false;
     if (date && blobDate !== date) return false;
-    if (since && parseInt(tsStr, 10) <= since) return false;
+    if (since && keyTs(b.key) <= since) return false;
     return true;
   });
 
   // Sort ascending by timestamp (embedded in key)
-  filtered.sort((a, b) => {
-    const tsA = parseInt(a.key.split("/")[2], 10);
-    const tsB = parseInt(b.key.split("/")[2], 10);
-    return tsA - tsB;
-  });
+  filtered.sort((a, b) => keyTs(a.key) - keyTs(b.key));
 
   filtered = filtered.slice(0, limit);
 
@@ -155,6 +166,12 @@ exports.handler = async (event) => {
   for (const e of rawEvents) {
     if (!e.event || typeof e.event !== "string") {
       return error('Each event must have a string "event" field', 400);
+    }
+    if (!EVENT_NAME_RE.test(e.event)) {
+      return error(
+        `Invalid event name "${e.event}": use 1-128 chars of [A-Za-z0-9._-]`,
+        400
+      );
     }
   }
 
