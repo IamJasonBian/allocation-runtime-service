@@ -7,10 +7,16 @@ info:
   version: 0.1.0
   contact:
     name: Allocation Engine
+  license:
+    name: Private
+    url: https://github.com/IamJasonBian/allocation-runtime-service
 
 servers:
   - url: /api
     description: Netlify Functions (production)
+
+# All endpoints are public by default; PUT /mcp-context overrides with BearerAuth.
+security: []
 
 paths:
   /health:
@@ -25,6 +31,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+        "405":
+          description: Method not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /state:
     get:
@@ -119,6 +131,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SnapshotListResponse"
+        "405":
+          description: Method not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /snapshots/{key}:
     get:
@@ -183,6 +201,8 @@ paths:
         stored as plain text in Netlify Blobs under oncall/{service}/{date}.
       operationId: putMcpContext
       tags: [Oncall]
+      security:
+        - BearerAuth: []
       parameters:
         - name: service
           in: query
@@ -214,6 +234,99 @@ paths:
                 $ref: "#/components/schemas/McpContextPutResponse"
         "400":
           description: Missing or invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /analytics:
+    post:
+      summary: Ingest analytics events
+      description: |
+        Accepts one or more analytics events and writes them to the configured backend
+        (Netlify Blobs by default, Kafka, or both). Controlled by the `ANALYTICS_BACKEND`
+        env var: `blob` | `kafka` | `both`.
+      operationId: postAnalytics
+      tags: [Analytics]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/AnalyticsEvent"
+                - type: array
+                  items:
+                    $ref: "#/components/schemas/AnalyticsEvent"
+      responses:
+        "200":
+          description: Events published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsPostResponse"
+        "400":
+          description: Invalid payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: Backend write failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      summary: Query analytics events
+      description: |
+        Returns events from the blob store. Only available when `ANALYTICS_BACKEND`
+        is `blob` or `both`.
+      operationId: getAnalytics
+      tags: [Analytics]
+      parameters:
+        - name: event
+          in: query
+          required: false
+          description: "Filter by event name (e.g. page_view)"
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          description: Only return events after this Unix timestamp (ms)
+          schema:
+            type: integer
+        - name: date
+          in: query
+          required: false
+          description: "Restrict to a date partition (YYYY-MM-DD)"
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+        - name: limit
+          in: query
+          required: false
+          description: Max results (default 100, max 1000)
+          schema:
+            type: integer
+            default: 100
+            maximum: 1000
+      responses:
+        "200":
+          description: Matching events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsQueryResponse"
+        "400":
+          description: GET not supported on kafka-only backend
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: Blob query failed
           content:
             application/json:
               schema:
@@ -326,7 +439,67 @@ paths:
                 $ref: "#/components/schemas/Error"
 
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+
   schemas:
+    AnalyticsEvent:
+      type: object
+      required: [event]
+      properties:
+        event:
+          type: string
+          pattern: "^[A-Za-z0-9._-]{1,128}$"
+          example: page_view
+        properties:
+          type: object
+          additionalProperties: true
+          example:
+            url: /dashboard
+        ts:
+          type: integer
+          description: Client-side Unix timestamp (ms). Server sets it if omitted.
+          example: 1748995200000
+
+    AnalyticsPostResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        published:
+          type: integer
+          example: 3
+        backend:
+          type: string
+          enum: [blob, kafka, both]
+        results:
+          type: object
+        warnings:
+          type: array
+          items:
+            type: string
+
+    AnalyticsQueryResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        backend:
+          type: string
+          example: blob
+        count:
+          type: integer
+          example: 42
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalyticsEvent"
+
+
     Error:
       type: object
       properties:
