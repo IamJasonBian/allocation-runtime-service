@@ -63,6 +63,18 @@
   to = "/.netlify/functions/reference-context"
   status = 200
 
+[[redirects]]
+  from = "/api/analytics"
+  to = "/.netlify/functions/analytics"
+  status = 200
+
+[[headers]]
+  for = "/api/analytics"
+  [headers.values]
+    Access-Control-Allow-Origin = "*"
+    Access-Control-Allow-Methods = "GET, POST, OPTIONS"
+    Access-Control-Allow-Headers = "Content-Type, Authorization"
+
 # Swagger UI
 [[redirects]]
   from = "/docs"
