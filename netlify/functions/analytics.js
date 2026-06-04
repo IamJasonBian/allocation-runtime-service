@@ -103,6 +103,20 @@ async function queryBlobs({ eventFilter, since, limit, date }) {
   return { count: events.length, events };
 }
 
+// ─── Alarm / alerting stubs ──────────────────────────────────────────────────
+
+// TODO: poll GET /api/analytics, check event rates, fire to Slack/PagerDuty
+async function pollAndAlert() {}
+
+// TODO: ship to Datadog via Netlify Log Drain (configure in Netlify UI)
+async function datadogLogDrain() {}
+
+// TODO: PUT metric to CloudWatch via aws4-signed fetch, then define Alarm in CDK/console
+async function putCloudWatchMetric() {}
+
+// TODO: consume Kafka topic via Upstash trigger → Lambda → CloudWatch PutMetricData
+async function kafkaToCloudWatch() {}
+
 // ─── Handler ─────────────────────────────────────────────────────────────────
 
 exports.handler = async (event) => {
