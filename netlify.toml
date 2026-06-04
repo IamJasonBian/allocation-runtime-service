@@ -63,6 +63,11 @@
   to = "/.netlify/functions/reference-context"
   status = 200
 
+[[redirects]]
+  from = "/api/analytics"
+  to = "/.netlify/functions/analytics"
+  status = 200
+
 # Swagger UI
 [[redirects]]
   from = "/docs"
