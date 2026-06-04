@@ -11,9 +11,9 @@
  *   { event: "page_view", properties: { ... }, ts?: number }
  *
  * Kafka env vars (required when backend is "kafka" or "both"):
- *   UPSTASH_KAFKA_REST_URL
- *   UPSTASH_KAFKA_REST_USERNAME
- *   UPSTASH_KAFKA_REST_PASSWORD
+ *   KAFKA_REST_URL       — broker REST endpoint (Upstash, Confluent, Redpanda, etc.)
+ *   KAFKA_REST_USERNAME
+ *   KAFKA_REST_PASSWORD
  *   KAFKA_TOPIC  (default: "analytics")
  *
  * Blob env vars:
@@ -36,12 +36,12 @@ const BLOB_STORE = process.env.ANALYTICS_BLOB_STORE || "analytics";
 // ─── Kafka backend ───────────────────────────────────────────────────────────
 
 async function publishToKafka(messages) {
-  const url = process.env.UPSTASH_KAFKA_REST_URL;
-  const user = process.env.UPSTASH_KAFKA_REST_USERNAME;
-  const pass = process.env.UPSTASH_KAFKA_REST_PASSWORD;
+  const url = process.env.KAFKA_REST_URL;
+  const user = process.env.KAFKA_REST_USERNAME;
+  const pass = process.env.KAFKA_REST_PASSWORD;
 
   if (!url || !user || !pass) {
-    throw new Error("Kafka env vars not configured (UPSTASH_KAFKA_REST_URL, _USERNAME, _PASSWORD)");
+    throw new Error("Kafka env vars not configured (KAFKA_REST_URL, _USERNAME, _PASSWORD)");
   }
 
   const resp = await fetch(`${url}/produce/${KAFKA_TOPIC}`, {
